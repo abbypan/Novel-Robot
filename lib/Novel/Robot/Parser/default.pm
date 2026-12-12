@@ -11,15 +11,15 @@ use base 'Novel::Robot::Parser';
             #my ($c) = @_;
             #$c=~s#<div class="bottem">.*$##s;
             #return $c;
-        #}, 
-    #}, 
+        #},
+    #},
 #} }
 
-#sub parse_novel_item {
+#sub parse_item_page {
     #my ( $self, $html_ref, $ref ) = @_;
 
     #$ref->{content}=~s/^.*?正文，敬请欣赏！//s;
     #return $ref;
-#} ## end sub parse_novel_item
-  
+#} ## end sub parse_item_page
+
 1;

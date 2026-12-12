@@ -20,7 +20,7 @@ sub base_url { 'https://www.jjwxc.net' }
 
 sub domain { 'jjwxc.net' }
 
-sub generate_novel_url {
+sub prepare_novel_request {
   my ( $self, $index_url, @args ) = @_;
   my ( $novelid ) = $index_url =~ m#novelid=(\d+)#;
   my $u = $novelid ? "https://m.jjwxc.net/book2/$novelid?more=0&whole=1" : $index_url;
@@ -29,13 +29,14 @@ sub generate_novel_url {
 
 sub parse_novel {
   my ( $self, $h, $r) = @_;
+  $r ||= {};
   $$h =~ s#本书霸王票读者排行.*##s;
 
   my ($title)= $$h=~m#<title>(.+?)<\/title>#s;
   ( $r->{book}, $r->{writer} ) = $title =~ m#\s*《(.+?)》(.+?)_晋江文学城#s;
 
   my ( $cc )          = $$h =~ m#章节列表：<br/>.+?(<a.+?)<\/div>#s;
-  my @f               = $cc =~ m#<a.+?href="(.+?/\d+/\d+.*?)".+?>(.+?)</a>#sg;
+  my @f               = $cc =~ m#<a\b[^>]*href="([^"<>]+/\d+/\d+[^"<>]*)"[^>]*>(.*?)</a>#sg;
   my $max_chapter_num = ( $#f + 1 ) / 2;
   for my $i ( 1 .. $max_chapter_num ) {
     my $j = 2 * $i - 1;
@@ -46,14 +47,14 @@ sub parse_novel {
     $t =~ s/\s+/ /g;
 
     my $ui = 2 * $i - 2;
-    my $u  = "https://m.jjwxc.net$f[$ui]";
-    push @{ $r->{item_list} }, { id => $i, title => $t, url => $u };
+    my $u  = $self->generate_abs_url( $f[$ui], 'https://m.jjwxc.net/' );
+    push @{ $r->{toc} }, { id => $i, title => $t, url => $u };
   }
 
   return $r;
 } ## end sub parse_novel
 
-sub parse_novel_item {
+sub parse_item_page {
   my ( $self, $h ) = @_;
 
   my ( $c ) = $$h =~ m#<h2[^>]+>.+?<li[^>]*>(.+?)</li>#s;
@@ -73,7 +74,7 @@ sub parse_board {
     ( $ref->{writer} ) = $$h =~ m#<meta\s+name="Description"\s+content="([^,]+),#i;
   }
 
-  $self->tidy_string( $ref, 'writer' );
+  $ref->{writer} = $self->tidy_string( $ref->{writer} );
   return { writer => $ref->{writer} };
 }
 
@@ -93,9 +94,6 @@ sub parse_board_item {
   };
 
   my $ref = $parse_writer->scrape( $h );
-
-  $self->tidy_string( $ref, 'writer' );
-  $_->{writer} = $ref->{writer} for @book_list;
 
   return \@book_list;
 } ## end sub parse_board_item

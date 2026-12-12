@@ -10,10 +10,10 @@
 解析txt
 
   my $txt_content_ref = $self->parse_novel(
-    [ '/somedir/', '/someotherdir/somefile.txt' ], 
+    [ '/somedir/', '/someotherdir/somefile.txt' ],
     writer => 'some_writer',
     book => 'some_book',
-    chapter_regex => qr/(第\d+章)/, 
+    chapter_regex => qr/(第\d+章)/,
    );
 
 
@@ -43,19 +43,19 @@ sub parse_novel {
             my $txt_data_ref = $self->read_single_txt($txt, %opt);
             for my $t (@$txt_data_ref){
                 #$t->{url} = $txt_file;
-                push @{$data{item_list}}, $t;
+                push @{$data{toc}}, $t;
             }
         }
     }
 
-    $self->update_item_list($data{item_list});
+    $self->normalize_toc($data{toc});
 
     #$data{url} = '';
 
     return \%data;
 }
 
-sub get_default_chapter_regex { 
+sub get_default_chapter_regex {
     #指定分割章节的正则表达式
 
     #序号

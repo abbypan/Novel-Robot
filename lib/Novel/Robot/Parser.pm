@@ -6,18 +6,19 @@ use warnings;
 use utf8;
 
 use Encode;
+use File::Basename qw(dirname);
+use File::Spec;
 use HTML::TreeBuilder;
+use JSON;
 use URI;
 use Web::Scraper;
 
 
-our $VERSION = 0.33;
+our %SITE_CONFIG_CACHE;
 
-our %SITE_DOM_NAME = (
-	'bbs.jjwxc.net'   => 'hjj',
-	'www.jjwxc.net'   => 'jjwxc',
-	'm.jjwxc.net'   => 'jjwxc',
-	'tieba.baidu.com' => 'tieba',
+our @CONFIG_RULE_FIELDS = qw(
+	book_paths writer_paths toc_paths item_content_paths item_title_paths
+	next_toc_page_paths next_item_page_paths
 );
 
 our %NULL_INDEX = (
@@ -25,7 +26,7 @@ our %NULL_INDEX = (
 	book       => '',
 	writer     => '',
 	writer_url => '',
-	item_list  => [],
+	toc  => [],
 
 	intro    => '',
 	series   => '',
@@ -49,14 +50,114 @@ our %NULL_CHAPTER = (
 
 
 sub new {
-	my ( $self, %opt ) = @_;
+	my ( $class, %opt ) = @_;
+	my $config_dir = $opt{site_config_dir} || $ENV{NOVEL_ROBOT_SITE_CONFIG_DIR}
+		|| File::Spec->catdir( dirname(__FILE__), 'sites' );
+	my $configs = $class->_load_site_configs( $config_dir );
+	my $explicit_config = $opt{json}
+		? $class->_load_site_config_file( $opt{json} )
+		: undef;
+	my $site = $explicit_config ? $explicit_config->{name} : undef;
+	$site ||= $class->detect_site( $opt{site}, $configs );
+	my $config = {
+		%{ $class->default_config },
+		%{ $explicit_config || $configs->{sites}{$site} || {} },
+	};
+	my $parser_class = $class->_load_site_parser( $site );
+	return bless {
+		%opt,
+		site            => $site,
+		config          => $config,
+		site_config     => $opt{json},
+		site_config_dir => $config_dir,
+	}, $parser_class;
+}
 
-	$opt{site} = $self->detect_site( $opt{site} );
+sub default_config { return {} }
 
-	my $module = "Novel::Robot::Parser::$opt{site}";
-	eval "require $module;";
+sub _load_site_config_file {
+	my ( $class, $file ) = @_;
+	die "site JSON config does not exist: $file" unless ( defined $file and -f $file );
+	open my $fh, '<:raw', $file or die "open site config $file: $!";
+	local $/;
+	my $config = eval { JSON->new->utf8->decode( <$fh> ) };
+	die "invalid site config $file: $@" if ( !$config || ref $config ne 'HASH' );
+	die "site config $file has no name" unless $config->{name};
+	$class->_validate_site_config( $config, $file );
+	return $config;
+}
 
-	bless \%opt, $module;
+sub _validate_site_config {
+	my ( $class, $config, $file ) = @_;
+	my $name = $config->{name};
+	die "site config $file: invalid name '$name'"
+		unless !ref( $name ) && $name =~ /\A[A-Za-z][A-Za-z0-9_]*\z/;
+
+	if ( exists $config->{domains} ) {
+		die "site config $file: domains must be an array"
+			unless ref( $config->{domains} ) eq 'ARRAY';
+		for my $i ( 0 .. $#{ $config->{domains} } ) {
+			my $domain = $config->{domains}[$i];
+			die "site config $file: domains[$i] must be a non-empty string"
+				if ref( $domain ) || !defined( $domain ) || $domain !~ /\S/;
+		}
+	}
+
+	for my $field ( @CONFIG_RULE_FIELDS ) {
+		next unless exists $config->{$field};
+		die "site config $file: $field must be an array"
+			unless ref( $config->{$field} ) eq 'ARRAY';
+		for my $i ( 0 .. $#{ $config->{$field} } ) {
+			my $rule = $config->{$field}[$i];
+			die "site config $file: $field\[$i] must be an object"
+				unless ref( $rule ) eq 'HASH';
+			die "site config $file: $field\[$i] requires xpath or regex"
+				unless ( defined $rule->{xpath} && !ref( $rule->{xpath} ) && $rule->{xpath} =~ /\S/ )
+					|| ( defined $rule->{regex} && !ref( $rule->{regex} ) && $rule->{regex} =~ /\S/ );
+			die "site config $file: $field\[$i].extract must be a string"
+				if exists $rule->{extract} && ref( $rule->{extract} );
+		}
+	}
+	return $config;
+}
+
+sub _load_site_configs {
+	my ( $class, $config_dir ) = @_;
+	return $SITE_CONFIG_CACHE{$config_dir} if $SITE_CONFIG_CACHE{$config_dir};
+
+	my ( %sites, %domains );
+	my @files;
+	if ( -d $config_dir ) {
+		opendir my $dh, $config_dir or die "open site config directory $config_dir: $!";
+		@files = map { File::Spec->catfile( $config_dir, $_ ) }
+			sort grep { /\.json\z/ && -f File::Spec->catfile( $config_dir, $_ ) } readdir $dh;
+		closedir $dh;
+	}
+	for my $file ( @files ) {
+		my $config = $class->_load_site_config_file( $file );
+		my $name = $config->{name};
+		die "duplicate site config: $name" if exists $sites{$name};
+		$sites{$name} = $config;
+		for my $domain ( @{ $config->{domains} || [] } ) {
+			$domain = lc $domain;
+			die "duplicate site domain: $domain" if exists $domains{$domain};
+			$domains{$domain} = $name;
+		}
+	}
+	return $SITE_CONFIG_CACHE{$config_dir} = { dir => $config_dir, sites => \%sites, domains => \%domains };
+}
+
+sub _load_site_parser {
+	my ( $class, $site ) = @_;
+	return $class if ( !$site || $site eq 'default' );
+	die "invalid site parser name: $site"
+		unless $site =~ /\A[A-Za-z][A-Za-z0-9_]*\z/;
+	my $module = "Novel::Robot::Parser::$site";
+	(my $file = "$module.pm") =~ s{::}{/}g;
+	my $loaded = eval { require $file; 1 };
+	return $module if $loaded;
+	return $class if $@ =~ /Can't locate \Q$file\E/;
+	die $@;
 }
 
 sub domain { }
@@ -74,11 +175,11 @@ sub detect_domain {
 }
 
 sub detect_site {
-	my ( $self, $s ) = @_;
+	my ( $self, $s, $configs ) = @_;
 
 	if ( $s and $s =~ /^https?:/ ) {
-		my ( $dom ) = $s =~ m#^.*?\/\/(.+?)/#;
-		return $SITE_DOM_NAME{$dom} if ( exists $SITE_DOM_NAME{$dom} );
+		my $dom = lc( URI->new($s)->host || '' );
+		return $configs->{domains}{$dom} if ( $configs && exists $configs->{domains}{$dom} );
 		return 'default';
 	}
 
@@ -88,32 +189,49 @@ sub detect_site {
 		return 'default';
 	}
 
-	return $s;
+	return $s || 'default';
+}
+
+sub _config_rules {
+	my ( $self, $name ) = @_;
+	return map {
+		my %rule = %$_;
+		$rule{path} = delete $rule{xpath} if exists $rule{xpath};
+		\%rule;
+	} @{ $self->{config}{$name} || [] };
 }
 
 sub class { 'novel' }
 sub charset   { 'cp936' }
 sub base_url  { }
 
-sub generate_novel_url {
+sub prepare_novel_request {
 	my ( $self, $index_url, @args ) = @_;
 	return ( $index_url, @args );
 }
 
-sub generate_next_page_url {
-	my ( $self, $current_url, $page_num, $h ) = @_;
+sub find_next_toc_page {
+	my ( $self, $h, $context ) = @_;
 	return unless ( $h and $$h );
 
 	my $next_url = $self->scrape_element(
 		$h,
 		[
+			$self->_config_rules( 'next_toc_page_paths' ),
 			{ path => '//a[normalize-space(.)="下一页"]', extract => '@href' },
 			{ path => '//a[contains(@class,"next")]', extract => '@href' },
 		],
 	);
 	return unless ( defined $next_url and $next_url =~ /\S/ );
 
-	return $self->generate_abs_url( $next_url, $current_url );
+	return $self->generate_abs_url( $next_url, $context->{url} );
+}
+
+sub parse_toc_page_urls { return }
+
+sub find_next_item_page {
+	my ( $self, $h, $item_page, $context ) = @_;
+	return $item_page->{next_url};
 }
 
 sub parse_novel {
@@ -123,9 +241,10 @@ sub parse_novel {
 
 	$r->{book} ||= $self->scrape_element(
 		$h,
-		[ 
-			{ path => $self->{book_path} }, 
-			{ regex => $self->{book_regex} }, 
+		[
+			{ path => $self->{book_path} },
+			{ regex => $self->{book_regex} },
+			$self->_config_rules( 'book_paths' ),
 			{ path  => '//meta[@name="og:novel:book_name"]',     extract => '@content' },
 			{ path  => '//meta[@property="og:novel:book_name"]', extract => '@content' },
 			{ path  => '//meta[@property="og:title"]',           extract => '@content' },
@@ -134,7 +253,7 @@ sub parse_novel {
 			{ regex => qr#<title>[^<]*?《([^,<]+?)》#si, },
 			{ regex => qr#<title>[^<]+?,([^,<]+?)最新章节#si, },
 			{ path  => '//div[@class="title"]', },
-			{ path=> '//div[@class="mytitle"]' }, 
+			{ path=> '//div[@class="mytitle"]' },
 			{ path  => '//h1//a', },
 			{ path  => '//h1', },
 			{ path  => '//h2//a', },
@@ -145,9 +264,10 @@ sub parse_novel {
 
 	$r->{writer} ||= $self->scrape_element(
 		$h,
-		[ 
-			{ path => $self->{writer_path} }, 
-			{ regex => $self->{writer_regex} }, 
+		[
+			{ path => $self->{writer_path} },
+			{ regex => $self->{writer_regex} },
+			$self->_config_rules( 'writer_paths' ),
 			{ path => '//meta[@name="author"]', extract => '@content' },
 			{ path => '//meta[@name="Author"]', extract => '@content' },
 			{ path  => '//meta[@name="og:novel:author"]',     extract => '@content' },
@@ -175,14 +295,15 @@ sub parse_novel {
 } ## end sub parse_novel
 
 
-sub parse_item_list_path {
+sub _parse_toc_page_by_path {
 	my ( $self, $h ) = @_;
 	return unless($h and $$h);
 
 	my $path_list = [
-		$self->{item_list_path}, 
+		$self->{toc_path},
+		map( { $_->{path} } $self->_config_rules( 'toc_paths' ) ),
 		'//div[@id="list"]//a',
-		'//dl[@class="chapterlist"]//dd//a', 
+		'//dl[@class="chapterlist"]//dd//a',
 	];
 
 	for my $pr (@$path_list){
@@ -190,19 +311,19 @@ sub parse_item_list_path {
 
 		my $s = scraper {
 			process $pr,
-			'item_list[]' => {
+			'toc[]' => {
 				'title' => 'TEXT',
 				'url'   => '@href'
 			};
 		};
 		my $ref = $s->scrape( $h );
 
-		return $ref->{item_list} if($ref->{item_list});
+		return $ref->{toc} if($ref->{toc});
 	}
 	return ;
 }
 
-sub parse_item_list_guess {
+sub _guess_toc_page {
 	my ( $self, $h ) = @_;
 
 	my $new_h = $$h;
@@ -213,6 +334,7 @@ sub parse_item_list_guess {
 
 	my @links = $tree->look_down( '_tag', 'a' );
 	@links = grep { $_->attr( 'href' ) } @links;
+	return [] unless @links;
 	for my $x ( @links ) {
 		my $up_url = $x->attr( 'href' );
 		$up_url =~ s#/[^/]+/?$#/#;
@@ -258,6 +380,7 @@ sub parse_item_list_guess {
 		#$res_arr= $arr if( ($x->{url}=~/\/?\d+$/ or $z->{url}=~/\/?\d+$/) and scalar(@$arr)>50);
 		last if ( $res_arr );
 	}
+	return [] unless $res_arr && @$res_arr;
 
 	#remove not chapter url
 	while ( 1 ) {
@@ -291,63 +414,66 @@ sub parse_item_list_guess {
 	}
 
 	return $res_arr ;
-} ## end sub guess_item_list
+} ## end sub guess_toc
 
 
-sub parse_item_list {
+sub parse_toc_page {
 	my ( $self, $h, $r ) = @_;
 
-	return $r->{item_list} if ( exists $r->{item_list} );
+	return $r->{toc} if ( exists $r->{toc} );
 
 	my $ir = [];
-	$ir =  $self->parse_item_list_path($h);
-	$ir =  $self->parse_item_list_guess( $h ) unless($ir);
+	$ir =  $self->_parse_toc_page_by_path($h);
+	$ir =  $self->_guess_toc_page( $h ) unless($ir);
 	return unless($ir);
 
 	my @chap = grep { exists $_->{url} and $_->{url} } @$ir;
 
-	if ( $self->{sort_item_list} ) {
+	if ( $self->{sort_toc} ) {
 		@chap = sort { $a->{url} cmp $b->{url} } @chap;
 	}
 
 	return unless(@chap);
 
 	return \@chap;
-} ## end sub parse_item_list
+} ## end sub parse_toc_page
 
 
-sub parse_novel_item {
+sub parse_item_page {
 	my ( $self, $h ) = @_;
 
 	my %c;
 
 	$c{content} ||= $self->scrape_element(
 		$h,
-		[ 
-			{ path => $self->{content_path}, extract => 'HTML' }, 
-			{ regex => $self->{content_regex} }, 
-			{ path => '//div[@class="novel_content"]', extract => 'HTML' }, 
-			{ path => '//div[@id="content"]', extract => 'HTML' }, 
+		[
+			{ path => $self->{content_path}, extract => 'HTML' },
+			{ regex => $self->{content_regex} },
+			$self->_config_rules( 'item_content_paths' ),
+			{ path => '//div[@class="novel_content"]', extract => 'HTML' },
+			{ path => '//div[@id="content"]', extract => 'HTML' },
 		],
 		#sub => $self->can( "tidy_writer_book" ),
 	);
 
 	$c{title} ||= $self->scrape_element(
 		$h,
-		[ 
-			{ path => $self->{title_path}, extract => 'TEXT' }, 
-			{ regex => $self->{title_regex} }, 
+		[
+			{ path => $self->{title_path}, extract => 'TEXT' },
+			{ regex => $self->{title_regex} },
+			$self->_config_rules( 'item_title_paths' ),
 			{ path => '//h1', extract => 'TEXT' },
-		], 
+		],
 		#sub => $self->can( "tidy_writer_book" ),
 	);
 
-	$c{next_url} = $self->scrape_element($h, [ 
-			{ path => '//a[@id="next_url"]', extract =>'@href' }, 
+	$c{next_url} = $self->scrape_element($h, [
+			$self->_config_rules( 'next_item_page_paths' ),
+			{ path => '//a[@id="next_url"]', extract =>'@href' },
 			{ path  => '//a[contains(text(),"下一页")]',           extract => '@href' },
 		]);
 
-	my $r = $c{content} ? \%c : $self->guess_novel_item( $h );
+	my $r = $c{content} ? \%c : $self->_guess_item_page( $h );
 	$r->{$_} //= $c{$_} for keys %c;
 	$r->{content} = $self->tidy_content( $r->{content} );
 
@@ -356,7 +482,7 @@ sub parse_novel_item {
 }
 
 
-sub guess_novel_item {
+sub _guess_item_page {
 	my ( $self, $h, %opt ) = @_;
 
 	$$h =~ s#<!--.+?-->##sg;
@@ -386,8 +512,8 @@ sub guess_novel_item {
 	}
 
 	#my @grep_next_r = grep { $_->{content} =~ /(上|下)一(章|页|篇)\w{0,20}$/s and $_->{word_num} > 50 } @out_links;
-	my @grep_next_r = grep { $_->{content} =~ /(上|下)一(章|页|篇)/s 
-			and $_->{word_num} > 50 
+	my @grep_next_r = grep { $_->{content} =~ /(上|下)一(章|页|篇)/s
+			and $_->{word_num} > 50
 	} @out_links;
 
 	my $cc   = $no_next_r->{content};
@@ -395,9 +521,9 @@ sub guess_novel_item {
 	return $no_next_r if ( ( $cc_n > 5 and $no_next_r->{word_num} > 50) or !@grep_next_r );
 
 	return $grep_next_r[-1] || {};
-} ## end sub guess_novel_item
+} ## end sub _guess_item_page
 
-sub update_item_list {
+sub normalize_toc {
 	my ( $self, $arr, $base_url ) = @_;
 
 	my %rem;
@@ -429,7 +555,7 @@ sub update_item_list {
 
 	#$i = $arr->[-1]{id} if ( $#$arr >= 0 and exists $arr->[-1]{id} and $arr->[-1]{id} > $i );
 	return wantarray ? ( \@res, $i ) : \@res;
-} ## end sub update_item_list
+} ## end sub normalize_toc
 
 sub generate_abs_url {
 	my ( $self, $url, $base_url ) = @_;
@@ -480,10 +606,10 @@ sub scrape_element_regex {
 	return $d;
 }
 
-sub filter_item_list {
+sub filter_toc {
 	my ( $self, $r, %o ) = @_;
 
-	my $flist = $r->{item_list};
+	my $flist = $r->{toc};
 
 	#$r->{item_num} //= $flist->[-1]{id} // scalar( @$flist );
 
@@ -507,10 +633,10 @@ sub filter_item_list {
 
 	$flist = [ grep { defined $_->{content} and $_->{content} =~ /\S/s } @$flist ];
 
-	$r->{item_list} = $flist || [];
+	$r->{toc} = $flist || [];
 
 	return $self;
-} ## end sub filter_item_list
+} ## end sub filter_toc
 
 sub is_item_in_range {
 	my ( $self, $id, $min, $max ) = @_;

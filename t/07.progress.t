@@ -37,14 +37,19 @@ my $output = '';
     open my $stdout, '>:encoding(UTF-8)', \$output or die $!;
     local *STDOUT = $stdout;
 
-    $robot->get_novel_items(
+    my $novel = $robot->_fetch_toc(
         'https://example.test/book/',
-        info_sub => sub { return { writer => '作者', book => '书名' } },
-        item_list_sub => sub { return [] },
-        item_sub => sub { return { content => '<p>content</p>' } },
-        item_list => [ map {
+        hooks => { parse_novel => sub { return { writer => '作者', book => '书名' } } },
+        toc => [ map {
             { id => $_, title => "chapter $_", url => "$_.html" }
         } 1 .. 5 ],
+        min_item_num => 2,
+        max_item_num => 4,
+        back_index   => 1,
+    );
+    $robot->_download_toc(
+        'https://example.test/book/', $novel,
+        hooks => { parse_item_page => sub { return { content => '<p>content</p>' } } },
         min_item_num => 2,
         max_item_num => 4,
         back_index   => 1,

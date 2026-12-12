@@ -29,7 +29,6 @@ for example, on debian, 以debian环境为例
 
 =head2 EXAMPLE
 
-=for test t/01.get_novel_info.t t/02.parser_txt.t t/03.packer.t
 
     novel-robot -u "https://www.jjwxc.net/onebook.php?novelid=14838" -t html -i 1-3
     novel-robot -s txt -f 作者-书名.txt -t html
@@ -52,14 +51,15 @@ for example, on debian, 以debian环境为例
 
     -i : min_item_num-max_item_num, 只取 x-y 章/楼
     --back_index: back item num, 不取 倒数 back_index 章/楼
-    -j : min_page_num-max_page_num, 只取 x-y 页
+    -j : toc page range, 只取 x-y 个目录分页
+    --json : site JSON config file, 指定站点 JSON 配置文件
 
     --cookie : firefox cookies.sqlite / netscape HTTP cookie file / cookie string, details in Novel::Robot::Browser
     -D : only print info, not download, 只输出信息，不下载
     -c : class, 指定类型 novel, tiezi, page
     -v : verbose
 
-    --progress: 显示进度条(默认不显示)
+    --progress: 先打印 writer、book、待下载章节数 num，再显示进度条(默认不显示)
     -h, --help: 显示帮助
 
     --agent           : default, chrome (GET)
@@ -68,13 +68,12 @@ for example, on debian, 以debian环境为例
     --filter_content  : 过滤关键字
     --only_poster     : 贴子只看楼主
     --min_content_word_num : 贴子每楼层最小字数
-    --max_process_num : 进程个数 
 
     --chapter_regex: 指定分割章节的正则表达式(例如："第[ \\t\\d]+章")
     --content_path    : xpath to extract content, 提取content的路径
     --writer_path     : xpath to extract writer, 提取writer的路径
     --book_path       : xpath to extract book, 提取book的路径
-    --item_list_path : xpath to extract item_list, 提取item_list的路径
+    --toc_path : xpath to extract toc, 提取toc的路径
     --content_regex   : regex to extract content, 提取content的正则
     --writer_regex    : regex to extract writer, 提取writer的正则
     --book_regex      : regex to extract book, 提取book的正则
@@ -89,6 +88,15 @@ for example, on debian, 以debian环境为例
     -F, --mail_from : 发件人邮箱
     -T, --mail_to   : 收件人邮箱
 
+=head2 site json
+
+使用 C<--json> 指定站点解析配置，格式可参考
+C<lib/Novel/Robot/sites/*.json>：
+
+
+    novel-robot --json ./my-site.json -u "https://example.com/book/1/" -D
+
+
 
 =head2 download novel
 
@@ -96,7 +104,6 @@ download novel from url
 
 下载小说
 
-=for test t/01.get_novel_info.t
 
     novel-robot -u "https://www.jjwxc.net/onebook.php?novelid=14838" -t html
     novel-robot -u "https://www.jjwxc.net/onebook.php?novelid=14838" -t html -i 3-4
@@ -118,7 +125,6 @@ parse chapter name with regex, convert txt to ebook
 
 可指定章节标题的正则式，把txt文件转成电子书
 
-=for test t/02.parser_txt.t t/03.packer.t
 
     novel-robot -s txt -w 牵机 -b 断情逐妖记 -f dq1.txt -t html
     novel-robot -s txt -w 牵机 -b 断情逐妖记 -f dq1.txt,dq2.txt,dir1 --chapter_regex "第[ \\t\\d]+章" -t html
@@ -128,7 +134,6 @@ parse chapter name with regex, convert txt to ebook
 
 only print info, but not download, 输出小说信息（不下载）
 
-=for test t/01.get_novel_info.t
 
     novel-robot -u "https://www.jjwxc.net/onebook.php?novelid=14838" -D
 
@@ -138,7 +143,6 @@ use L<calibre|https://calibre-ebook.com/> to convert a novel file into epub/mobi
 
 使用calibre将下载的 html 格式小说转换成其他格式的电子书，例如 epub、mobi 等。如果未指定 writer 及 book 选项，则需要将 html 源文件名称设置为 [作者-书名]
 
-=for test t/03.packer.t
 
     novel-robot -f 天平-风起阿房.html -t epub
     novel-robot -f mxj.html -w 施定柔 -b 迷侠记 -t epub
@@ -155,7 +159,6 @@ download/convert novel, use calibre-smtp to send ebook to email address : xxx@ki
 
 下载专栏内的所有小说：
 
-=for test t/04.board_jjwxc.t
 
     novel-robot -B "https://www.jjwxc.net/oneauthor.php?authorid=14644"
 
@@ -163,7 +166,6 @@ download/convert novel, use calibre-smtp to send ebook to email address : xxx@ki
 
 =head2 get_novel
 
-=for test t/01.get_novel_info.t
 
     my $xs = Novel::Robot->new(
     site => 'jjwxc',
@@ -179,7 +181,6 @@ get novel / forum thread data hash ref
 
 获取小说/贴子内容，返回一个hash引用
 
-=for test t/02.parser_txt.t
 
        my $r = $xs->get_novel_ref($url, %opt);
 
@@ -187,9 +188,8 @@ get novel / forum thread data hash ref
 
 get novel index info / forum thread first page info
 
-获取小说/贴子首页信息
+获取小说信息和目录，返回 C<toc> 和章节数 C<item_num>，不下载正文。
 
-=for test t/01.get_novel_info.t
 
        my $r = $xs->get_novel_info($url);
 

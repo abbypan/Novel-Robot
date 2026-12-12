@@ -8,8 +8,6 @@ use Encode;
 use File::Temp qw/tempfile /;
 use Template;
 
-our $VERSION = 0.21;
-
 sub new {
     my ( $self, %opt ) = @_;
 
@@ -72,18 +70,20 @@ sub convert_novel {
         'max-toc-links'      => 0,
     );
 
-    my $conv_str = join( " ", map { qq[--$_ "$conv{$_}"] } keys( %conv ) );
-    if ( $o->{type} =~ /\.epub$/ ) {
-        $conv_str .= " --dont-split-on-page-breaks ";
-    } elsif ( $o->{type} =~ /\.mobi$/ ) {
-        $conv_str .= " --mobi-keep-original-images ";
+    my @cmd = ( 'ebook-convert', $input, $output );
+    push @cmd, map { ( "--$_", $conv{$_} ) } sort keys %conv;
+    if ( lc( $out_type || '' ) eq 'epub' ) {
+        push @cmd, '--dont-split-on-page-breaks';
+    } elsif ( lc( $out_type || '' ) eq 'mobi' ) {
+        push @cmd, '--mobi-keep-original-images';
     }
 
-    $conv_str = encode( locale => $conv_str );
-    my $cmd = qq[ebook-convert "$input" "$output" $conv_str];
-    #print "$cmd\n";
-    #system($cmd);
-    `$cmd`;
+    @cmd = map { utf8::is_utf8($_) ? encode( locale => $_ ) : $_ } @cmd;
+    my $status = system( @cmd );
+    die "ebook-convert could not start: $!\n" if $status == -1;
+    die "ebook-convert terminated by signal " . ( $status & 127 ) . "\n" if $status & 127;
+    die "ebook-convert failed with exit code " . ( $status >> 8 ) . "\n" if $status;
+    die "ebook-convert produced no output: $output\n" unless -s $output;
 
     return $output;
 } ## end sub convert_novel
@@ -123,8 +123,8 @@ sub format_default_filename {
     my $item_info = '';
     if ( exists $o->{min_item_num} and $o->{min_item_num} > 1 ) {
         $item_info = "-$o->{min_item_num}";
-    } elsif ( exists $o->{min_page_num} and $o->{min_page_num} > 1 ) {
-        $item_info = "-$o->{min_page_num}";
+    } elsif ( exists $o->{min_toc_page_num} and $o->{min_toc_page_num} > 1 ) {
+        $item_info = "-$o->{min_toc_page_num}";
     }
     my $f = "$r->{writer}-$r->{book}$item_info." . $o->{type};
     $f =~ s{[\[\]/><\\`;'\$^*\(\)\%#@!"&:\?|\s^,~]}{}g;
@@ -136,7 +136,7 @@ sub process_html_template {
 
     my $toc = $o->{with_toc}
     ? qq{<div id="toc"><ul>
-    [% FOREACH r IN item_list %]
+    [% FOREACH r IN toc %]
     [% IF r.content %] <li>[% r.id %]. <a href="#toc[% r.id %]">[% r.writer %] [% r.title %]</a></li> [% END %] 
     [% END %]
     </ul>
@@ -176,7 +176,7 @@ body {
         <div id="title"><a href="[% writer_url %]">[% writer %]</a> 《 <a href="[% url %]">[% book %]</a> 》</div>
         $toc
 <div id="content">
-    [% FOREACH r IN item_list %]
+    [% FOREACH r IN toc %]
     [% IF r.content %]
 <div class="item">
 <div class="chapter">[% r.id %]. <a name="toc[% r.id %]">[% r.writer %] [% r.title %]</a>  [% r.time %]</div>
@@ -193,4 +193,3 @@ __HTML__
 } ## end sub process_html_template
 
 1;
-

@@ -13,6 +13,18 @@ my $readme = File::Spec->catfile( $root, 'README.pod' );
 open my $fh, '<:encoding(UTF-8)', $readme or die "open $readme: $!";
 
 my @tests;
+my %section_tests = (
+    EXAMPLE => [qw(t/01.get_novel_info.t t/02.parser_txt.t t/03.packer.t)],
+    'site json' => [qw(t/09.site_config.t t/10.cli_json.t)],
+    'download novel' => ['t/01.get_novel_info.t'],
+    'parse txt' => [qw(t/02.parser_txt.t t/03.packer.t)],
+    'only print info' => ['t/01.get_novel_info.t'],
+    'convert ebook' => ['t/03.packer.t'],
+    'bulk download' => ['t/04.board_jjwxc.t'],
+    get_novel => ['t/01.get_novel_info.t'],
+    get_novel_ref => ['t/02.parser_txt.t'],
+    get_novel_info => ['t/01.get_novel_info.t'],
+);
 my $heading = '';
 my $line_num = 0;
 my $example_count = 0;
@@ -22,12 +34,7 @@ while ( my $line = <$fh> ) {
 
     if ( $line =~ /^=head\d\s+(.+)/ ) {
         $heading = $1;
-        @tests = ();
-        next;
-    }
-
-    if ( $line =~ /^=for test\s+(.+)/ ) {
-        @tests = split /\s+/, $1;
+        @tests = @{ $section_tests{$heading} || [] };
         for my $test ( @tests ) {
             my $path = File::Spec->catfile( $root, $test );
             ok( -f $path, "$test exists for README section '$heading'" );

@@ -21,7 +21,7 @@ sub scrape_novel {
   };
 }
 
-sub parse_novel_item {
+sub parse_item_page {
   my ( $self, $h ) = @_;
 
   my $parse_query = scraper {
@@ -48,9 +48,9 @@ sub parse_novel_item {
     push @items, $f;
   }
   return \@items;
-} ## end sub parse_novel_item
+} ## end sub parse_item_page
 
-sub parse_item_list {
+sub parse_toc_page {
     my ( $self, $h ) = @_;
     my $parse_item = scraper {
         process_first '//link[@rel="canonical"]',   'base' => '@href';

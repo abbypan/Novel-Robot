@@ -9,7 +9,7 @@ my $packer = Novel::Robot::Packer->new(type => 'html');
 my $book_ref = {
     writer => 'xxx',
     book => 'yyy',
-    item_list => [
+    toc => [
         { id=>1, title=>'aaa', content=> '<p>kkk</p>' },
         { id=>2, title=>'bbb', content=> '<p>jjj</p>' },
     ], 

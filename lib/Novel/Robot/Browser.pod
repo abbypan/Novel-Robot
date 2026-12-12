@@ -12,15 +12,21 @@ get/post url, return unicode content, auto detect CJK charset
 
 =head1 FUNCTION
 
-=head2 request_url
+=head2 new
+
+初始化网页获取模块，C<agent> 可选 C<default> 或 C<chrome>（需安装 chrome 命令）。
 
     my $agent = 'default'; # default, chrome
     my $browser = Novel::Robot::Browser->new( agent => $agent );
 
+=head2 request_url
+
+获取网页，返回解码后的文本字符串，不是引用。
+
 =head3  get
 
     my $url = 'http://www.jjwxc.net/onebook.php?novelid=14838';
-    my $content_get_ref = $browser->request_url($url);
+    my $content = $browser->request_url($url);
 
 =head3  post
 
@@ -29,7 +35,7 @@ get/post url, return unicode content, auto detect CJK charset
 		'key1' => 'value1', 
 		'key2' => 'value2', 
     };
-    my $content_post_ref = $browser->request_url($form_url, $post_data);
+    my $content = $browser->request_url($form_url, $post_data);
 
 
 =head2 read_moz_cookie

@@ -20,7 +20,7 @@ L<Novel::Robot::Packer> pack novel/bbs content to ebook
 
 =head2 new
 
-初始化解析模块
+初始化打包模块
 
    my $packer = Novel::Robot::Packer->new(type => 'html');
 
@@ -31,12 +31,23 @@ L<Novel::Robot::Packer> pack novel/bbs content to ebook
    my $book_ref = {
        writer => 'xxx',
        book => 'yyy',
-       item_list => [
+       toc => [
        { id=>1, title=>'aaa', content=> '<p>kkk</p>' },
        { id=>2, title=>'bbb', content=> '<p>jjj</p>' },
        ], 
    };
    
    my $ret = $packer->main($book_ref, { with_toc => 1 } );
+
+=head2 convert_novel
+
+转换已有电子书；需安装 Calibre，并确保 C<ebook-convert> 命令可用。
+
+   my $output = $packer->convert_novel(
+       'novel.html', 'novel.epub',
+       { type => 'epub', writer => '作者', book => '书名' },
+   );
+
+将 C<epub> 替换为 C<mobi> 等格式即可转换为其他电子书类型。
 
 =cut

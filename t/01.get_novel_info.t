@@ -18,7 +18,7 @@ my $dq_r = { site            => 'jjwxc',
 	chapter_content => '大江',
 };
 
-my $yg_r = 
+my $yg_r =
 { site            => 'default',
 	index_url       => 'https://www.aliwx.com.cn/chapter?bid=7964189',
 	chapter_url     => 'https://www.aliwx.com.cn/reader?bid=7964189&cid=1197667',
@@ -28,7 +28,7 @@ my $yg_r =
 	chapter_content => '周小云',
 };
 
-my @test_r = ( $dq_r, 
+my @test_r = ( $dq_r,
 	#	$yq_r,
 );
 
@@ -51,10 +51,10 @@ for my $r (@test_r){
 	#  my $chapter_ref = $xs->{parser}->extract_elements(
 	#    \$html,
 	#    path => $xs->{parser}->scrape_novel_item(),
-	#    sub  => $xs->{parser}->can( 'parse_novel_item' ),
+	#    sub  => $xs->{parser}->can( 'parse_item_page' ),
 	#  );
 	#  is( $chapter_ref->{content} =~ /$r->{chapter_content}/ ? 1 : 0, 1, 'chapter_content' );
-	#  print join( ",", $index_ref->{book}, $index_ref->{writer}, $index_ref->{item_list}[0]{title} ), "\n";
+	#  print join( ",", $index_ref->{book}, $index_ref->{writer}, $index_ref->{toc}[0]{title} ), "\n";
 
 	#print $chapter_ref->{content},"\n";
 

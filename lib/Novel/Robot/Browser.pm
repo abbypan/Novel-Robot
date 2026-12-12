@@ -5,11 +5,10 @@ use strict;
 use warnings;
 use utf8;
 
-our $VERSION = 0.23;
-
 use Encode::Detect::CJK qw/detect/;
 use Encode;
 use File::Slurp qw/slurp/;
+use File::Spec;
 use HTTP::CookieJar;
 use HTTP::Tiny;
 use IO::Uncompress::Gunzip qw(gunzip);
@@ -30,7 +29,6 @@ our %DEFAULT_HEADER      = (
 sub new {
   my ( $self, %opt ) = @_;
   $opt{retry}           ||= 5;
-  $opt{max_process_num} ||= 5;
   $opt{agent} ||= 'default';
 
   $opt{browser_agent}   ||= init_browser_agent( \%opt );
@@ -81,7 +79,14 @@ sub request_url {
 
 sub request_url_chrome {
 	my ($self, $url) = @_;
-	my $c = `chrome --no-sandbox --user-data-dir --headless --disable-gpu --dump-dom "$url" 2>/dev/null`;
+	my @cmd = qw(chrome --no-sandbox --headless --disable-gpu --dump-dom);
+	push @cmd, $url;
+	open my $null, '>', File::Spec->devnull or return;
+	local *STDERR = $null;
+	open my $fh, '-|', @cmd or return;
+	local $/;
+	my $c = <$fh>;
+	close $fh;
 	return $c;
 }
 

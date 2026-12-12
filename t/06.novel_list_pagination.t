@@ -45,15 +45,13 @@ my $robot = Novel::Robot->new( site => 'default' );
 my $browser = Local::PagedBrowser->new( \%pages );
 $robot->{browser} = $browser;
 
-my $result = $robot->get_novel_items(
+my $result = $robot->_fetch_toc(
     $first_url,
-    info_sub      => sub { return {} },
-    item_list_sub => $robot->{parser}->can( 'parse_item_list' ),
-    next_page_sub => $robot->{parser}->can( 'generate_next_page_url' ),
+    hooks => { parse_novel => sub { return {} } },
 );
 
-is( scalar @{ $result->{item_list} }, 2, 'merge chapters from two list pages' );
-is( $result->{item_list}[1]{title}, '第二章', 'parse chapter from next list page' );
+is( scalar @{ $result->{toc} }, 2, 'merge chapters from two list pages' );
+is( $result->{toc}[1]{title}, '第二章', 'parse chapter from next list page' );
 is_deeply(
     $browser->{requests},
     [ $first_url, $second_url ],
@@ -62,17 +60,15 @@ is_deeply(
 
 my $skip_browser = Local::PagedBrowser->new( \%pages );
 $robot->{browser} = $skip_browser;
-my $second_page_only = $robot->get_novel_items(
+my $second_page_only = $robot->_fetch_toc(
     $first_url,
-    info_sub      => sub { return {} },
-    item_list_sub => $robot->{parser}->can( 'parse_item_list' ),
-    next_page_sub => $robot->{parser}->can( 'generate_next_page_url' ),
-    min_page_num  => 2,
-    max_page_num  => 2,
+    hooks => { parse_novel => sub { return {} } },
+    min_toc_page_num  => 2,
+    max_toc_page_num  => 2,
 );
 
 is_deeply(
-    [ map { $_->{title} } @{ $second_page_only->{item_list} } ],
+    [ map { $_->{title} } @{ $second_page_only->{toc} } ],
     ['第二章'],
     'fetch skipped pages to discover and select the requested page range',
 );
@@ -94,7 +90,7 @@ my $chapter_html = <<'HTML';
 <div class="prenext"><a href="1-2.html">下一页</a></div>
 </body></html>
 HTML
-my $chapter = $robot->{parser}->parse_novel_item( \$chapter_html );
+my $chapter = $robot->{parser}->parse_item_page( \$chapter_html );
 is( $chapter->{next_url}, '1-2.html', 'keep the next-page URL when chapter content uses the fallback parser' );
 like( $chapter->{content}, qr/这是第一段正文/, 'fallback parser still extracts chapter content' );
 
@@ -108,15 +104,14 @@ my %chapter_pages = (
 );
 my $chapter_browser = Local::PagedBrowser->new( \%chapter_pages );
 $robot->{browser} = $chapter_browser;
-my $chapter_result = $robot->get_novel_items(
+my $chapter_result = $robot->_fetch_toc(
     $chapter_index,
-    info_sub      => sub { return {} },
-    item_list     => [ { url => '1.html' } ],
-    item_list_sub => $robot->{parser}->can( 'parse_item_list' ),
-    item_sub      => $robot->{parser}->can( 'parse_novel_item' ),
+    hooks         => { parse_novel => sub { return {} } },
+    toc     => [ { url => '1.html' } ],
 );
-is( scalar @{ $chapter_result->{item_list} }, 1, 'last chapter does not create an empty item' );
-like( $chapter_result->{item_list}[0]{content}, qr/第一页正文.*第二页正文/s, 'merge chapter pages' );
+$robot->_download_toc( $chapter_index, $chapter_result );
+is( scalar @{ $chapter_result->{toc} }, 1, 'last chapter does not create an empty item' );
+like( $chapter_result->{toc}[0]{content}, qr/第一页正文.*第二页正文/s, 'merge chapter pages' );
 is_deeply(
     $chapter_browser->{requests},
     [ $chapter_index, $chapter_url, $chapter_page2 ],
@@ -128,14 +123,29 @@ my $failed_browser = Local::PagedBrowser->new( {
     $chapter_url   => '<div id="content">已下载正文</div><a href="missing.html">下一页</a>',
 } );
 $robot->{browser} = $failed_browser;
-my $failed_result = $robot->get_novel_items(
+my $failed_result = $robot->_fetch_toc(
     $chapter_index,
-    info_sub      => sub { return {} },
-    item_list     => [ { url => '1.html' } ],
-    item_list_sub => $robot->{parser}->can( 'parse_item_list' ),
-    item_sub      => $robot->{parser}->can( 'parse_novel_item' ),
+    hooks         => { parse_novel => sub { return {} } },
+    toc     => [ { url => '1.html' } ],
 );
-is( scalar @{ $failed_result->{item_list} }, 1, 'failed chapter page does not add an empty item' );
-like( $failed_result->{item_list}[0]{content}, qr/已下载正文/, 'keep downloaded content when the next page request fails' );
+$robot->_download_toc( $chapter_index, $failed_result );
+is( scalar @{ $failed_result->{toc} }, 1, 'failed chapter page does not add an empty item' );
+like( $failed_result->{toc}[0]{content}, qr/已下载正文/, 'keep downloaded content when the next page request fails' );
+
+my @contexts;
+my $dedup_browser = Local::PagedBrowser->new( \%chapter_pages );
+$robot->{browser} = $dedup_browser;
+my $dedup_info = { toc => [ { url => '1.html' }, { url => $chapter_url } ] };
+$robot->_download_toc( $chapter_index, $dedup_info,
+    hooks => { find_next_item_page => sub {
+        my ( $parser, $html, $page, $context ) = @_;
+        push @contexts, { %$context };
+        return $page->{next_url};
+    } },
+);
+is( scalar @{ $dedup_info->{toc} }, 1, 'deduplicate relative and absolute chapter URLs before downloading' );
+is_deeply( $dedup_browser->{requests}, [ $chapter_url, $chapter_page2 ], 'duplicate chapters are downloaded only once' );
+is_deeply( [ map { $_->{page_num} } @contexts ], [ 1, 2 ], 'chapter pagination hooks receive consecutive page numbers' );
+is_deeply( [ map { $_->{url} } @contexts ], [ $chapter_url, $chapter_page2 ], 'chapter pagination hooks receive each current page URL' );
 
 done_testing;

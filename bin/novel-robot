@@ -21,6 +21,7 @@ GetOptions(
     'type|t=s',       'output|o=s',
     'item|i=s',      'back_index=s', 
     'page|j=s', 
+    'json=s',
     'cookie=s',
     'not_download|D', 'class|c=s', 'verbose|v',
     'progress',
@@ -28,9 +29,8 @@ GetOptions(
 
     'agent=s',
     'with_toc', 'grep_content=s', 'filter_content=s', 'only_poster', 'min_content_word_num=i',
-    'max_process_num=i',
     'chapter_regex=s',
-    'content_path=s',  'writer_path=s',  'book_path=s', 'item_list_path=s',
+    'content_path=s',  'writer_path=s',  'book_path=s', 'toc_path=s',
     'content_regex=s', 'writer_regex=s', 'book_regex=s',
 
     'board|B=s',
@@ -74,7 +74,7 @@ if ( $opt{file} ) {
 } elsif ( defined $opt{board} ) {
     my $info_ref = $xs->get_board_ref( $opt{board}, %opt );
 
-    my $items_ref = $info_ref->{item_list};
+    my $items_ref = $info_ref->{toc};
 
     for my $r ( @$items_ref ) {
         my $u = $r->{url};
@@ -95,15 +95,24 @@ sub send_novel {
     my ( $outf, $bookr, %o ) = @_;
 
     my $outfname= decode(locale=>$outf);
-    my $msg = $bookr->{writer} ? qq[$bookr->{writer}-$bookr->{book}-$bookr->{item_num}] : $outfname;
+    my $msg = $bookr && $bookr->{writer} ? qq[$bookr->{writer}-$bookr->{book}-$bookr->{item_num}] : $outfname;
     $msg=~s#^.*/##;
 
-    my $cmd = qq[calibre-smtp -a "$outfname" -s "$msg" --relay $o{mail_server} --port $o{mail_port} -u "$o{mail_usr}" -p "$o{mail_pwd}" "$o{mail_from}" "$o{mail_to}" "$msg"];
-    print $cmd, "\n";
+    my @cmd = (
+        'calibre-smtp', '-a', $outfname, '-s', $msg,
+        '--relay', $o{mail_server}, '--port', $o{mail_port},
+        '-u', $o{mail_usr}, '-p', $o{mail_pwd},
+        $o{mail_from}, $o{mail_to}, $msg,
+    );
+    my @display_cmd = @cmd;
+    $display_cmd[12] = '********';
+    print join( ' ', map { defined $_ ? $_ : '' } @display_cmd ), "\n";
 
-    system( $cmd );
+    my @exec_cmd = map { defined $_ && utf8::is_utf8($_) ? encode( locale => $_ ) : ($_ // '') } @cmd;
+    my $status = system( @exec_cmd );
+    warn "calibre-smtp failed: $status\n" if $status != 0;
 
-    unlink($outf) if($o{url});
+    unlink($outf) if($status == 0 and $o{url});
 
 }
 
@@ -115,11 +124,10 @@ sub read_option {
     $opt{agent} ||= 'default';
     $opt{with_toc}        //= 1;
     $opt{progress}        //= 0;
-    $opt{max_process_num} //= 1;
     $opt{verbose}         //= 0;
 
     for my $k (
-        qw/writer writer_path writer_regex book book_path book_regex content_path content_regex item_list_path
+        qw/writer writer_path writer_regex book book_path book_regex content_path content_regex toc_path
         chapter_regex
         grep_content filter_content
         /
@@ -130,7 +138,7 @@ sub read_option {
 
 
     if ( $opt{page} ) {
-        @opt{qw/min_page_num max_page_num/} = split_index( $opt{page} );
+        @opt{qw/min_toc_page_num max_toc_page_num/} = split_index( $opt{page} );
     }
 
     if ( $opt{item} ) {
@@ -189,7 +197,8 @@ Usage: novel-robot [options]
 
 -i : min_item_num-max_item_num, 只取 x-y 章/楼
 --back_index: back item num, 不取 倒数 back_index 章/楼
--j : min_page_num-max_page_num, 只取 x-y 页
+-j : toc page range, 只取 x-y 个目录分页
+--json : site JSON config file, 指定站点 JSON 配置文件
 
 --cookie : firefox cookies.sqlite / netscape HTTP cookie file / cookie string, details in Novel::Robot::Browser
 -D : only print info, not download, 只输出信息，不下载
@@ -205,13 +214,12 @@ Usage: novel-robot [options]
 --filter_content  : 过滤关键字
 --only_poster     : 贴子只看楼主
 --min_content_word_num : 贴子每楼层最小字数
---max_process_num : 进程个数 
 
 --chapter_regex: 指定分割章节的正则表达式(例如："第[ \\t\\d]+章")
 --content_path    : xpath to extract content, 提取content的路径
 --writer_path     : xpath to extract writer, 提取writer的路径
 --book_path       : xpath to extract book, 提取book的路径
---item_list_path : xpath to extract item_list, 提取item_list的路径
+--toc_path : xpath to extract toc, 提取toc的路径
 --content_regex   : regex to extract content, 提取content的正则
 --writer_regex    : regex to extract writer, 提取writer的正则
 --book_regex      : regex to extract book, 提取book的正则

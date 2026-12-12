@@ -48,13 +48,22 @@ my $board = $robot->get_board_ref(
 );
 
 is( $board->{writer}, '牵机', 'extract board writer' );
-is( scalar @{ $board->{item_list} }, 1, 'apply board item range' );
-is( $board->{item_list}[0]{book}, '沉默的征服(完结)', 'extract book and status' );
+is( scalar @{ $board->{toc} }, 1, 'apply board item range' );
+is( $board->{toc}[0]{book}, '沉默的征服(完结)', 'extract book and status' );
 is(
-    $board->{item_list}[0]{url},
+    $board->{toc}[0]{url},
     'https://www.jjwxc.net/onebook.php?novelid=14446',
     'normalize protocol-relative book URL',
 );
-is( $board->{item_list}[0]{series}, '旧事系列', 'extract series' );
+is( $board->{toc}[0]{series}, '旧事系列', 'extract series' );
+
+my $dirty_writer = '<span itemprop="name"> 牵机* </span>';
+is( $robot->{parser}->parse_board( \$dirty_writer )->{writer}, '牵机', 'clean the extracted writer string' );
+
+my $novel_html = '<title>《测试》作者_晋江文学城</title>章节列表：<br/>正文<a href="/book2/123/1">1.第一章</a><a href="https://m.jjwxc.net/book2/123/2">2.第二章</a></div>';
+my $novel = $robot->{parser}->parse_novel( \$novel_html );
+is_deeply( [ map { $_->{url} } @{ $novel->{toc} } ],
+    [ 'https://m.jjwxc.net/book2/123/1', 'https://m.jjwxc.net/book2/123/2' ],
+    'chapter URLs support both relative and absolute addresses' );
 
 done_testing;

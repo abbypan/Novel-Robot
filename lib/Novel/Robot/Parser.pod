@@ -19,7 +19,6 @@ get novel / bbs content from website
 
 支持小说/论坛站点下载
 
-%SITE_DOM_NAME in Parser.pm 站点列表
 
 
 =head2 support txt file
@@ -34,7 +33,7 @@ txt : 指定解析txt文件
 
 =head2 new
 
-init funtion, need set sitename，or url  初始化解析模块，需指定站点名称或网址
+初始化解析模块，可指定站点名称、网址或 C<json> 配置文件。
 
        #site name : 直接指定站点
        my $parser = Novel::Robot::Parser->new( site => 'jjwxc' );
@@ -51,6 +50,12 @@ init funtion, need set sitename，or url  初始化解析模块，需指定站�
 
 
 
+=head1 SITE CONFIGURATION
+
+可通过 C<json> 参数指定站点解析配置，格式参考 C<lib/Novel/Robot/sites/*.json>。
+
+=head1 FUNCTION
+
 =head2 parse_novel
 
 解析作者名，书名
@@ -58,16 +63,18 @@ init funtion, need set sitename，or url  初始化解析模块，需指定站�
     my $r = $parser->parse_novel($index_content_ref, %opt);
 
 
-=head2 parse_item_list
+=head2 parse_toc_page
 
-解析章节页 
+解析单个目录分页，返回该页的 item 数组。
 
-    $r = $parser->parse_item_list($index_content_ref, $r);
+    my $toc = $parser->parse_toc_page($index_content_ref);
 
-=head2 parse_novel_item
+每个 item 包含 C<title> 和 C<url>。
 
-解析章节内容
+=head2 parse_item_page
 
-    my $r = $parser->parse_novel_item($chapter_content_ref);
+解析单个正文分页。
+
+    my $r = $parser->parse_item_page($chapter_content_ref);
 
 =cut

@@ -16,6 +16,7 @@ sub class { 'tiezi' }
 
 sub parse_novel {
   my ( $self, $h, $r) = @_;
+  $r ||= {};
   my %t;
   for ( $$h ) {
     ( $t{title} )   = m{<td bgcolor="\#E8F3FF"><div [^>]+?style="float: left;">\s*主题：(.+?)\s*<font color="\#999999" size="-1">}s;
@@ -33,7 +34,7 @@ sub parse_novel {
   return \%t;
 } ## end sub parse_novel
 
-sub parse_novel_item {
+sub parse_item_page {
   my ( $self, $h ) = @_;
 
   my @item;
@@ -66,9 +67,9 @@ sub parse_novel_item {
   shift @item;
 
   return \@item;
-} ## end sub parse_novel_item
+} ## end sub parse_item_page
 
-sub parse_item_list {
+sub parse_toc_page {
   my ( $self, $h ) = @_;
   my ( $page_info ) = $$h =~ m[<div id="pager_top" align="center" style="padding:10px;">(.+?)</div>]s;
   return unless ( $page_info );
