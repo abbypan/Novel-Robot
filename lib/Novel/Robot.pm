@@ -43,14 +43,15 @@ sub set_packer {
 }
 
 sub get_novel_info {
-	my ( $self,  $url )       = @_;
-	my ( $i_url, $post_data ) = $self->{parser}->generate_novel_url( $url );
-	my $c = $self->{browser}->request_url( $i_url, $post_data );
-
-	my $r = $self->{parser}->parse_novel(\$c);
-	$r->{url} = $i_url;
-
-	$r->{item_list} = $self->{parser}->parse_item_list( \$c);
+	my ( $self, $url, %o ) = @_;
+	my $r = $self->get_novel_items(
+		$url,
+		url_sub        => $self->{parser}->can( 'generate_novel_url' ),
+		info_sub       => $self->{parser}->can( 'parse_novel' ),
+		item_list_sub  => $self->{parser}->can( 'parse_item_list' ),
+		next_page_sub  => $self->{parser}->can( 'generate_next_page_url' ),
+		%o,
+	);
 	( $r->{item_list}, $r->{item_num} ) = $self->{parser}->update_item_list( $r->{item_list}, $url );
 
 	return $r;
@@ -211,20 +212,26 @@ sub get_novel_items {
 				$r = $o{item_sub}->( $self->{parser}, $r );
 			}
 
-			#my $next_url = URI->new_abs( $item_list->[$i+1]->{url}, $url )->as_string;
-			my $next_url = $self->{parser}->generate_abs_url( $item_list->[$i+1]->{url}, $url );
-			while($r->{next_url}){
-				#$r->{next_url} = URI->new_abs( $r->{next_url}, $url )->as_string;
-				$r->{next_url} = $self->{parser}->generate_abs_url( $r->{next_url}, $url );
-				if($r->{next_url} ne $next_url){
-					my $c = $self->{browser}->request_url( $r->{next_url}, $r->{post_data} );
-					my $temp_r = $o{item_sub}->( $self->{parser}, \$c );
-					$r->{content} .= "\n\n".$temp_r->{content};
-					last unless(exists $temp_r->{next_url});
-					$r->{next_url} = $temp_r->{next_url};
-				}else{
-					last;
-				}
+			my $next_url = $i < $#$item_list && $item_list->[ $i + 1 ]{url}
+				? $self->{parser}->generate_abs_url( $item_list->[ $i + 1 ]{url}, $url )
+				: undef;
+			my $current_item_page_url = $r->{url};
+			my %seen_item_page = ( $current_item_page_url => 1 );
+			while ( $r->{next_url} ) {
+				$r->{next_url} = $self->{parser}->generate_abs_url( $r->{next_url}, $current_item_page_url || $url );
+				last unless ( $r->{next_url} );
+				last if ( defined $next_url and $r->{next_url} eq $next_url );
+				last if ( $seen_item_page{ $r->{next_url} }++ );
+
+				my $c = $self->{browser}->request_url( $r->{next_url}, $r->{post_data} );
+				last unless ( defined $c and length $c );
+				$current_item_page_url = $r->{next_url};
+				my $temp_r = $o{item_sub}->( $self->{parser}, \$c );
+				last unless ( ref $temp_r eq 'HASH' );
+				$r->{content} .= "\n\n" . $temp_r->{content}
+					if ( defined $temp_r->{content} and length $temp_r->{content} );
+				last unless ( defined $temp_r->{next_url} and length $temp_r->{next_url} );
+				$r->{next_url} = $temp_r->{next_url};
 			}
 
 			$progress->update( ++$progress_done ) if ( $progress );

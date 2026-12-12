@@ -64,7 +64,7 @@ if ( $opt{file} ) {
     }
 } elsif ( $opt{url} ) {
     if ( $opt{not_download} ) { # print novel info, not download
-        my $r = $xs->get_novel_info( $opt{url}, %opt, max_page_num => 1 );
+        my $r = $xs->get_novel_info( $opt{url}, %opt );
         print join( ",", $r->{writer} || '', $r->{book} || $r->{title} || '', $r->{url} || '', $r->{item_num} || '' ), "\n";
     }else{ # download novel/tiezi/page from url
         ( $outf, $bookr ) = $xs->get_novel( $opt{url}, %opt );

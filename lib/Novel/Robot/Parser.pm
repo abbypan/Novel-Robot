@@ -181,6 +181,7 @@ sub parse_item_list_path {
 
 	my $path_list = [
 		$self->{item_list_path}, 
+		'//div[@id="list"]//a',
 		'//dl[@class="chapterlist"]//dd//a', 
 	];
 
@@ -346,7 +347,8 @@ sub parse_novel_item {
 			{ path  => '//a[contains(text(),"下一页")]',           extract => '@href' },
 		]);
 
-	my $r = $c{content} ? \%c : $self->guess_novel_item( $h ) ;
+	my $r = $c{content} ? \%c : $self->guess_novel_item( $h );
+	$r->{$_} //= $c{$_} for keys %c;
 	$r->{content} = $self->tidy_content( $r->{content} );
 
 	$r->{$_} ||= $NULL_CHAPTER{$_} for keys( %NULL_CHAPTER );
